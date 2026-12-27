@@ -1,0 +1,549 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User account authentication and role record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["client", "freelancer", "admin"] },
+        "emailVerified": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized platform administrator provisioned server-side or via Firebase Console",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "active": { "type": "boolean" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["uid", "email", "active"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Client profile record",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string" },
+        "uid": { "type": "string" },
+        "fullName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "format": "email" },
+        "companyName": { "type": "string", "maxLength": 150 },
+        "companyDescription": { "type": "string", "maxLength": 2000 },
+        "companyWebsite": { "type": "string", "maxLength": 255 },
+        "profileImageUrl": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["clientId", "uid", "fullName", "companyName"]
+    },
+    "Freelancer": {
+      "title": "Freelancer",
+      "description": "Freelancer profile record",
+      "type": "object",
+      "properties": {
+        "freelancerId": { "type": "string" },
+        "uid": { "type": "string" },
+        "fullName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "format": "email" },
+        "skills": { "type": "array" },
+        "experience": { "type": "string", "maxLength": 2000 },
+        "education": { "type": "string", "maxLength": 1000 },
+        "portfolioUrl": { "type": "string", "maxLength": 500 },
+        "hourlyRate": { "type": "number" },
+        "bio": { "type": "string", "maxLength": 2000 },
+        "profileImageUrl": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["freelancerId", "uid", "fullName", "skills", "hourlyRate"]
+    },
+    "Job": {
+      "title": "Job",
+      "description": "Client posted job requirement",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "clientCompanyName": { "type": "string", "maxLength": 150 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "requiredSkills": { "type": "array" },
+        "budget": { "type": "number" },
+        "deadline": { "type": "string" },
+        "experienceLevel": { "type": "string", "enum": ["Entry", "Intermediate", "Expert"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "completed", "cancelled"] },
+        "milestoneTemplates": { "type": "array" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["jobId", "clientId", "title", "description", "budget", "status"]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Freelancer job application proposal",
+      "type": "object",
+      "properties": {
+        "proposalId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "freelancerUid": { "type": "string" },
+        "freelancerName": { "type": "string" },
+        "freelancerSkills": { "type": "array" },
+        "proposalDescription": { "type": "string", "maxLength": 3000 },
+        "expectedBudget": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["proposalId", "jobId", "clientId", "freelancerId", "proposalDescription", "expectedBudget", "status"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Client invitation to a freelancer for a job",
+      "type": "object",
+      "properties": {
+        "invitationId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "clientCompanyName": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "freelancerUid": { "type": "string" },
+        "freelancerName": { "type": "string" },
+        "message": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["invitationId", "jobId", "clientId", "freelancerId", "status"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Allocated active or completed project",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "proposalId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "clientName": { "type": "string" },
+        "clientCompanyName": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "freelancerUid": { "type": "string" },
+        "freelancerName": { "type": "string" },
+        "totalBudget": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["projectId", "jobId", "clientId", "freelancerId", "status"]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Project milestone tracking payment & deliverables",
+      "type": "object",
+      "properties": {
+        "milestoneId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["unfunded", "funded", "submitted", "revision_requested", "resubmitted", "approved", "released"] },
+        "approvalStatus": { "type": "string", "enum": ["Pending", "Approved", "Completed"] },
+        "deliverableNote": { "type": "string", "maxLength": 4000 },
+        "deliverableLink": { "type": "string", "maxLength": 500 },
+        "deliverableFiles": { "type": "array" },
+        "revisionCount": { "type": "integer", "minimum": 0 },
+        "latestRevisionId": { "type": "string" },
+        "revisionReason": { "type": "string", "maxLength": 3000 },
+        "revisionRequestedAt": { "type": "string" },
+        "completedAt": { "type": "string" },
+        "approvedAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["milestoneId", "projectId", "title", "amount", "status"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Escrow transaction and release audit records",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "milestoneId": { "type": "string" },
+        "milestoneTitle": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "clientEmail": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "freelancerUid": { "type": "string" },
+        "freelancerName": { "type": "string" },
+        "freelancerEmail": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["escrow_held", "released", "refunded"] },
+        "transactionId": { "type": "string" },
+        "demoReferenceId": { "type": "string" },
+        "emailDeliveryStatus": { "type": "string", "enum": ["Pending", "Sent", "Failed"] },
+        "emailDeliveryError": { "type": "string" },
+        "emailMessageId": { "type": "string" },
+        "emailSentAt": { "type": "string" },
+        "clientEmailStatus": { "type": "string", "enum": ["Pending", "Sent", "Failed"] },
+        "clientEmailError": { "type": "string" },
+        "freelancerEmailStatus": { "type": "string", "enum": ["Pending", "Sent", "Failed"] },
+        "freelancerEmailError": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "releasedAt": { "type": "string" }
+      },
+      "required": ["paymentId", "projectId", "milestoneId", "clientId", "freelancerId", "amount", "paymentStatus"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Client escrow wallet balance record",
+      "type": "object",
+      "properties": {
+        "walletId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "balance": { "type": "number" },
+        "inEscrow": { "type": "number" },
+        "totalFunded": { "type": "number" },
+        "updatedAt": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["walletId", "clientUid", "balance", "inEscrow"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable client wallet transaction history",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string" },
+        "walletId": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "type": { "type": "string", "enum": ["deposit", "milestone_fund", "milestone_release", "milestone_refund"] },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["completed", "pending", "failed"] },
+        "paymentMethod": { "type": "string", "enum": ["demo_gateway", "escrow_system"] },
+        "milestoneId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["walletId", "clientUid", "type", "amount", "status", "createdAt"]
+    },
+    "Mail": {
+      "title": "Mail",
+      "description": "Email notifications queue and delivery audit log",
+      "type": "object",
+      "properties": {
+        "to": { "type": "string" },
+        "message": { "type": "object" },
+        "deliveryStatus": { "type": "string", "enum": ["Pending", "Sent", "Failed"] },
+        "recipientRole": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "milestoneId": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["to", "message", "createdAt"]
+    },
+    "Issue": {
+      "title": "Issue",
+      "description": "Support issue raised by a client or freelancer for admin review and shared project participant visibility",
+      "type": "object",
+      "properties": {
+        "issueId": { "type": "string" },
+        "reporterUid": { "type": "string" },
+        "reporterRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "reporterName": { "type": "string", "maxLength": 150 },
+        "reporterEmail": { "type": "string", "format": "email" },
+        "title": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Payment Issue", "Project Issue", "Account Issue", "Technical Issue", "Other"] },
+        "description": { "type": "string", "maxLength": 4000 },
+        "projectId": { "type": "string" },
+        "projectTitle": { "type": "string", "maxLength": 200 },
+        "clientUid": { "type": "string" },
+        "clientId": { "type": "string" },
+        "freelancerUid": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "status": { "type": "string", "enum": ["Open", "Pending", "In Progress", "Waiting for Client", "Waiting for Freelancer", "Resolved", "Closed"] },
+        "resolution": { "type": "string", "maxLength": 3000 },
+        "resolvedAt": { "type": "string" },
+        "resolvedBy": { "type": "string" },
+        "replyCount": { "type": "number" },
+        "lastReplyAt": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["issueId", "reporterUid", "reporterRole", "title", "category", "description", "status", "createdAt", "updatedAt"]
+    },
+    "IssueReply": {
+      "title": "IssueReply",
+      "description": "Message in an issue conversation thread with target audience visibility",
+      "type": "object",
+      "properties": {
+        "replyId": { "type": "string" },
+        "issueId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string", "maxLength": 150 },
+        "senderRole": { "type": "string", "enum": ["client", "freelancer", "admin"] },
+        "message": { "type": "string", "maxLength": 3000 },
+        "targetAudience": { "type": "string", "enum": ["client", "freelancer", "both"] },
+        "visibleToUids": { "type": "array" },
+        "isResolution": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["replyId", "issueId", "senderUid", "senderName", "senderRole", "message", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Real-time notification for issue replies, status changes, resolutions, and withdrawal updates",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "recipientRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "senderUid": { "type": "string" },
+        "type": { "type": "string", "enum": ["issue_created", "issue_reply", "issue_status", "issue_resolution", "withdrawal_update", "revision_requested", "work_resubmitted", "work_approved"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "relatedId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["notificationId", "recipientUid", "recipientRole", "senderUid", "type", "title", "message", "read", "createdAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Freelancer payout withdrawal request processed by Admin",
+      "type": "object",
+      "properties": {
+        "withdrawalId": { "type": "string" },
+        "freelancerUid": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "freelancerName": { "type": "string", "maxLength": 150 },
+        "freelancerEmail": { "type": "string", "format": "email" },
+        "amount": { "type": "number" },
+        "payoutMethod": { "type": "string", "enum": ["UPI", "Bank Transfer", "PayPal", "Demo Reference"] },
+        "payoutDetails": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Pending", "Processing", "Completed", "Rejected"] },
+        "transactionReference": { "type": "string", "maxLength": 200 },
+        "adminNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "processedAt": { "type": "string" },
+        "completedAt": { "type": "string" },
+        "rejectedAt": { "type": "string" }
+      },
+      "required": ["withdrawalId", "freelancerUid", "freelancerId", "amount", "payoutMethod", "payoutDetails", "status", "createdAt", "updatedAt"]
+    },
+    "ProjectConversation": {
+      "title": "ProjectConversation",
+      "description": "Private 1-to-1 conversation container for an allocated project",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "jobTitle": { "type": "string", "maxLength": 200 },
+        "clientUid": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string", "maxLength": 150 },
+        "freelancerUid": { "type": "string" },
+        "freelancerId": { "type": "string" },
+        "freelancerName": { "type": "string", "maxLength": 150 },
+        "lastMessageText": { "type": "string", "maxLength": 500 },
+        "lastMessageAt": { "type": "string" },
+        "lastSenderUid": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["conversationId", "projectId", "clientUid", "freelancerUid", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside an allocated project conversation",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string", "maxLength": 150 },
+        "senderRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "text": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["messageId", "conversationId", "projectId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Two-way verified review and star rating submitted after project completion",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectTitle": { "type": "string", "maxLength": 200 },
+        "reviewerUid": { "type": "string" },
+        "reviewerName": { "type": "string", "maxLength": 150 },
+        "reviewerRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "revieweeUid": { "type": "string" },
+        "revieweeName": { "type": "string", "maxLength": 150 },
+        "revieweeRole": { "type": "string", "enum": ["client", "freelancer"] },
+        "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "comment": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string" }
+      },
+      "required": [
+        "reviewId",
+        "projectId",
+        "projectTitle",
+        "reviewerUid",
+        "reviewerName",
+        "reviewerRole",
+        "revieweeUid",
+        "revieweeName",
+        "revieweeRole",
+        "rating",
+        "comment",
+        "createdAt"
+      ]
+    },
+    "MilestoneRevision": {
+      "title": "MilestoneRevision",
+      "description": "Immutable history entry for milestone submissions, revision requests, resubmissions, and approvals",
+      "type": "object",
+      "properties": {
+        "revisionId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "milestoneId": { "type": "string" },
+        "freelancerUid": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "previousSubmissionRef": { "type": "string", "maxLength": 128 },
+        "uploadedFileUrls": { "type": "array" },
+        "freelancerNotes": { "type": "string", "maxLength": 4000 },
+        "clientRevisionReason": { "type": "string", "maxLength": 3000 },
+        "revisionNumber": { "type": "integer", "minimum": 1 },
+        "submittedAt": { "type": "string" },
+        "reviewedAt": { "type": "string" },
+        "status": { "type": "string", "enum": ["Submitted", "Revision Requested", "Resubmitted", "Approved"] },
+        "entryType": { "type": "string", "enum": ["submission", "revision_request", "resubmission", "approval"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": [
+        "revisionId",
+        "projectId",
+        "milestoneId",
+        "freelancerUid",
+        "clientUid",
+        "previousSubmissionRef",
+        "uploadedFileUrls",
+        "freelancerNotes",
+        "clientRevisionReason",
+        "revisionNumber",
+        "submittedAt",
+        "reviewedAt",
+        "status",
+        "entryType",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User accounts with role information"
+    },
+    "/admins/{adminId}": {
+      "schema": "Admin",
+      "description": "Authorized admin accounts provisioned via Firebase Console or Admin SDK"
+    },
+    "/clients/{clientId}": {
+      "schema": "Client",
+      "description": "Client company and profile data"
+    },
+    "/freelancers/{freelancerId}": {
+      "schema": "Freelancer",
+      "description": "Freelancer qualifications, portfolio, and skills"
+    },
+    "/jobs/{jobId}": {
+      "schema": "Job",
+      "description": "Jobs posted by clients"
+    },
+    "/proposals/{proposalId}": {
+      "schema": "Proposal",
+      "description": "Proposals submitted by freelancers for jobs"
+    },
+    "/invitations/{invitationId}": {
+      "schema": "Invitation",
+      "description": "Client invitations to freelancers (deterministic ID prevents duplicates per job+freelancer)"
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Active and completed allocated projects"
+    },
+    "/milestones/{milestoneId}": {
+      "schema": "Milestone",
+      "description": "Milestones with escrow and deliverable status"
+    },
+    "/payments/{paymentId}": {
+      "schema": "Payment",
+      "description": "Milestone escrow transaction records"
+    },
+    "/wallets/{walletId}": {
+      "schema": "Wallet",
+      "description": "Client escrow wallet balances"
+    },
+    "/wallet_transactions/{txId}": {
+      "schema": "WalletTransaction",
+      "description": "Immutable client wallet transaction history"
+    },
+    "/mail/{mailId}": {
+      "schema": "Mail",
+      "description": "Email notification records and delivery status"
+    },
+    "/issues/{issueId}": {
+      "schema": "Issue",
+      "description": "Client and freelancer reported issues with shared project participant visibility"
+    },
+    "/issues/{issueId}/replies/{replyId}": {
+      "schema": "IssueReply",
+      "description": "Real-time issue conversation threads with audience isolation"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "Real-time alerts for issue updates and withdrawal processing"
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": "WithdrawalRequest",
+      "description": "Freelancer withdrawal requests processed by Admin"
+    },
+    "/conversations/{projectId}": {
+      "schema": "ProjectConversation",
+      "description": "Allocated project conversations (one per project)"
+    },
+    "/conversations/{projectId}/messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Real-time private chat messages for an allocated project"
+    },
+    "/reviews/{reviewId}": {
+      "schema": "Review",
+      "description": "Immutable two-way ratings and reviews for completed projects (deterministic ID rev_<projectId>_<reviewerUid>)"
+    },
+    "/milestone_revisions/{revisionId}": {
+      "schema": "MilestoneRevision",
+      "description": "Immutable history of milestone submissions, revision requests, resubmissions, and approvals"
+    }
+  }
+}

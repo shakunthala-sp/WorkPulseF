@@ -1,0 +1,8 @@
+{
+  "name": "Remix WorkPulse - AI-Powered Freelancing Marketplace",
+  "description": "Smart freelancing marketplace with AI matching, milestone-based escrow payments, and dedicated client and freelancer portals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

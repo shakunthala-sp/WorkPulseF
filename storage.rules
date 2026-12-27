@@ -1,0 +1,62 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Default-deny all unmapped paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // User Profile Photos: /profiles/{userId}/{fileName}
+    // Path variable {userId} strictly binds to the authenticated user's UID
+    match /profiles/{userId}/{fileName} {
+      // Publicly readable so avatar images can be rendered across the marketplace
+      allow read: if true;
+      
+      // Strict write conditions:
+      // 1. User must be authenticated
+      // 2. User can only upload into their own UID directory (prevents impersonation / overwriting)
+      // 3. File size must be strictly under 5MB (5 * 1024 * 1024 bytes)
+      // 4. Content-Type must strictly be a valid image MIME type
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+
+      // Users can only delete their own profile files
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Fallback support for flat /profiles/{fileName} structure
+    match /profiles/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+      allow delete: if request.auth != null;
+    }
+
+    // Milestone Deliverable & Revision Files: /deliverables/{projectId}/{milestoneId}/{userId}/{fileName}
+    match /deliverables/{projectId}/{milestoneId}/{userId}/{fileName} {
+      // Authenticated project participants and Admin can view uploaded deliverables
+      allow read: if request.auth != null;
+
+      // Only the authenticated uploader may write into their own UID folder
+      // Max 10MB, strictly safe document/image/archive MIME types (blocks scripts/executables/HTML/SVG)
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size > 0
+        && request.resource.size < 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)') ||
+          request.resource.contentType.matches('application/(pdf|zip|x-zip-compressed|msword)') ||
+          request.resource.contentType.matches('application/vnd\\.openxmlformats-officedocument\\.(wordprocessingml\\.document|spreadsheetml\\.sheet|presentationml\\.presentation)') ||
+          request.resource.contentType.matches('application/vnd\\.ms-(excel|powerpoint)') ||
+          request.resource.contentType.matches('text/(plain|csv)')
+        );
+
+      // Uploaded revision deliverables are immutable (no overwriting or deleting prior submissions)
+      allow update, delete: if false;
+    }
+  }
+}

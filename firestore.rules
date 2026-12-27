@@ -1,0 +1,907 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Default-deny all unmapped operations
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Common Authentication Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Secure Admin Authorization Helper
+    // Admins can ONLY be provisioned via:
+    // 1. Firebase Auth custom claim { admin: true }
+    // 2. Verified bootstrap admin email
+    // 3. Server/Console-created /admins/{uid} document with active == true (no client writes allowed)
+    function isAdmin() {
+      return isSignedIn() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        ('email_verified' in request.auth.token &&
+          request.auth.token.email_verified == true &&
+          'email' in request.auth.token &&
+          request.auth.token.email.lower() in ['anushapr83@gmail.com']) ||
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true)
+      );
+    }
+
+    // Helper functions for Project Participant Validation
+    function projectExists(projectId) {
+      return exists(/databases/$(database)/documents/projects/$(projectId));
+    }
+
+    function getProject(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data;
+    }
+
+    function jobExists(jobId) {
+      return exists(/databases/$(database)/documents/jobs/$(jobId));
+    }
+
+    function getJob(jobId) {
+      return get(/databases/$(database)/documents/jobs/$(jobId)).data;
+    }
+
+    function isJobOwner(jobId) {
+      return isSignedIn() && jobExists(jobId) && (
+        getJob(jobId).get('clientUid', '') == request.auth.uid ||
+        getJob(jobId).get('clientId', '') == request.auth.uid
+      );
+    }
+
+    function matchesProjectClientField(proj, value) {
+      return ('clientUid' in proj && value == proj.clientUid) ||
+             ('clientId' in proj && value == proj.clientId);
+    }
+
+    function matchesProjectFreelancerField(proj, value) {
+      return ('freelancerUid' in proj && value == proj.freelancerUid) ||
+             ('freelancerId' in proj && value == proj.freelancerId);
+    }
+
+    function isProjectParticipant(projectId) {
+      return isSignedIn() && projectExists(projectId) && (
+        matchesProjectClientField(getProject(projectId), request.auth.uid) ||
+        matchesProjectFreelancerField(getProject(projectId), request.auth.uid)
+      );
+    }
+
+    function isProjectClient(projectId) {
+      return isSignedIn() && projectExists(projectId) &&
+        matchesProjectClientField(getProject(projectId), request.auth.uid);
+    }
+
+    function isProjectFreelancer(projectId) {
+      return isSignedIn() && projectExists(projectId) &&
+        matchesProjectFreelancerField(getProject(projectId), request.auth.uid);
+    }
+
+    // Helper functions for Shared Project Issue Validation
+    function issueExists(issueId) {
+      return exists(/databases/$(database)/documents/issues/$(issueId));
+    }
+
+    function getIssue(issueId) {
+      return get(/databases/$(database)/documents/issues/$(issueId)).data;
+    }
+
+    function isIssueParticipantByData(data) {
+      return isSignedIn() && (
+        data.get('reporterUid', '') == request.auth.uid ||
+        data.get('clientUid', '') == request.auth.uid ||
+        data.get('freelancerUid', '') == request.auth.uid ||
+        data.get('clientId', '') == request.auth.uid ||
+        data.get('freelancerId', '') == request.auth.uid ||
+        isAdmin()
+      );
+    }
+
+    function isIssueParticipant(issueId) {
+      return isSignedIn() && issueExists(issueId) && isIssueParticipantByData(getIssue(issueId));
+    }
+
+    function isValidNewIssue(data, issueId) {
+      return data.keys().hasAll([
+          'issueId', 'reporterUid', 'reporterRole', 'reporterName',
+          'reporterEmail', 'title', 'category', 'description',
+          'status', 'replyCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.issueId == issueId &&
+        data.reporterUid == request.auth.uid &&
+        data.reporterRole in ['client', 'freelancer'] &&
+        data.reporterName is string && data.reporterName.size() > 0 && data.reporterName.size() <= 150 &&
+        data.reporterEmail is string && data.reporterEmail.size() <= 200 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        data.category in ['Payment Issue', 'Project Issue', 'Account Issue', 'Technical Issue', 'Other'] &&
+        data.description is string && data.description.size() > 0 && data.description.size() <= 4000 &&
+        data.status in ['Open', 'Pending'] &&
+        data.replyCount == 0 &&
+        data.createdAt is string &&
+        data.updatedAt is string &&
+        !('resolution' in data) &&
+        !('resolvedAt' in data) &&
+        !('resolvedBy' in data) &&
+        (
+          !('projectId' in data) ||
+          data.projectId == '' ||
+          (
+            data.projectId is string &&
+            data.projectId.size() <= 128 &&
+            isProjectParticipant(data.projectId) &&
+            'clientUid' in data && data.clientUid is string && data.clientUid.size() > 0 &&
+            'freelancerUid' in data && data.freelancerUid is string && data.freelancerUid.size() > 0 &&
+            matchesProjectClientField(getProject(data.projectId), data.clientUid) &&
+            matchesProjectFreelancerField(getProject(data.projectId), data.freelancerUid) &&
+            (!('clientId' in data) || matchesProjectClientField(getProject(data.projectId), data.clientId)) &&
+            (!('freelancerId' in data) || matchesProjectFreelancerField(getProject(data.projectId), data.freelancerId))
+          )
+        ) &&
+        (!('projectTitle' in data) || (data.projectTitle is string && data.projectTitle.size() <= 200));
+    }
+
+    function isIssueReplyRoleValid(data, issueId) {
+      return (isAdmin() && data.senderRole == 'admin') ||
+        (
+          isIssueParticipant(issueId) &&
+          (
+            (data.senderRole == 'client' && (
+              getIssue(issueId).get('clientUid', '') == request.auth.uid ||
+              getIssue(issueId).get('clientId', '') == request.auth.uid ||
+              (getIssue(issueId).get('reporterUid', '') == request.auth.uid && getIssue(issueId).get('reporterRole', '') == 'client')
+            )) ||
+            (data.senderRole == 'freelancer' && (
+              getIssue(issueId).get('freelancerUid', '') == request.auth.uid ||
+              getIssue(issueId).get('freelancerId', '') == request.auth.uid ||
+              (getIssue(issueId).get('reporterUid', '') == request.auth.uid && getIssue(issueId).get('reporterRole', '') == 'freelancer')
+            ))
+          ) &&
+          (!('targetAudience' in data) || data.targetAudience == 'both') &&
+          (!('isResolution' in data) || data.isResolution == false)
+        );
+    }
+
+    function isValidIssueReply(data, issueId, replyId) {
+      return data.keys().hasAll([
+          'replyId', 'issueId', 'senderUid', 'senderName',
+          'senderRole', 'message', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'replyId', 'issueId', 'senderUid', 'senderName',
+          'senderRole', 'message', 'targetAudience', 'visibleToUids',
+          'isResolution', 'createdAt'
+        ]) &&
+        data.replyId == replyId &&
+        data.issueId == issueId &&
+        data.senderUid == request.auth.uid &&
+        data.senderName is string && data.senderName.size() > 0 && data.senderName.size() <= 150 &&
+        data.message is string && data.message.size() > 0 && data.message.size() <= 3000 &&
+        data.createdAt is string &&
+        (!('targetAudience' in data) || data.targetAudience in ['client', 'freelancer', 'both']) &&
+        (!('visibleToUids' in data) || (data.visibleToUids is list && data.visibleToUids.size() <= 5)) &&
+        (!('isResolution' in data) || data.isResolution is bool) &&
+        isIssueReplyRoleValid(data, issueId);
+    }
+
+    function isValidChatMessage(data, projectId, messageId) {
+      return data.keys().hasAll([
+          'messageId', 'conversationId', 'projectId',
+          'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'messageId', 'conversationId', 'projectId',
+          'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+        ]) &&
+        data.messageId == messageId &&
+        data.conversationId == projectId &&
+        data.projectId == projectId &&
+        data.senderUid == request.auth.uid &&
+        data.senderName is string && data.senderName.size() > 0 && data.senderName.size() <= 150 &&
+        data.text is string && data.text.size() > 0 && data.text.size() <= 3000 &&
+        data.createdAt is string &&
+        (
+          (isProjectClient(projectId) && data.senderRole == 'client') ||
+          (isProjectFreelancer(projectId) && data.senderRole == 'freelancer')
+        );
+    }
+
+    // =========================================================================
+    // 1. USERS COLLECTION
+    // =========================================================================
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      // Prevent self-assigning 'admin' role on signup
+      allow create: if isOwner(userId) &&
+        request.resource.data.uid == userId &&
+        request.resource.data.role in ['client', 'freelancer'];
+      // Prevent role modification / privilege escalation
+      allow update: if isOwner(userId) && 
+        request.resource.data.uid == userId && 
+        request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 1B. ADMINS COLLECTION (Console / Admin SDK Provisioned ONLY)
+    // =========================================================================
+    match /admins/{adminId} {
+      allow read: if isOwner(adminId) || isAdmin();
+      // Strictly block all client-side writes to prevent privilege escalation
+      allow create, update, delete: if false;
+    }
+
+    // =========================================================================
+    // 2. CLIENTS COLLECTION
+    // =========================================================================
+    match /clients/{clientId} {
+      // Authenticated users can view client company information
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        request.resource.data.uid == request.auth.uid || 
+        request.resource.data.clientId == request.auth.uid
+      ) && !request.resource.data.keys().hasAny([
+        'averageRating', 'rating', 'reviewCount', 'totalReviews', 'ratingSum'
+      ]);
+      allow update: if isSignedIn() && (
+        resource.data.uid == request.auth.uid || 
+        resource.data.clientId == request.auth.uid
+      ) && request.resource.data.uid == resource.data.uid &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'averageRating', 'rating', 'reviewCount', 'totalReviews', 'ratingSum'
+        ]);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 3. FREELANCERS COLLECTION
+    // =========================================================================
+    match /freelancers/{freelancerId} {
+      // Authenticated users can browse registered talent for AI matching & discovery
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        request.resource.data.uid == request.auth.uid || 
+        request.resource.data.freelancerId == request.auth.uid
+      ) && !request.resource.data.keys().hasAny([
+        'averageRating', 'rating', 'reviewCount', 'totalReviews', 'ratingSum'
+      ]);
+      allow update: if isSignedIn() && (
+        resource.data.uid == request.auth.uid || 
+        resource.data.freelancerId == request.auth.uid
+      ) && request.resource.data.uid == resource.data.uid &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'averageRating', 'rating', 'reviewCount', 'totalReviews', 'ratingSum'
+        ]);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 4. JOBS COLLECTION
+    // =========================================================================
+    match /jobs/{jobId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        request.resource.data.clientId == request.auth.uid || 
+        request.resource.data.clientUid == request.auth.uid
+      );
+      allow update: if isSignedIn() && (
+        resource.data.clientId == request.auth.uid || 
+        resource.data.clientUid == request.auth.uid
+      );
+      allow delete: if isSignedIn() && (
+        resource.data.clientId == request.auth.uid || 
+        resource.data.clientUid == request.auth.uid
+      );
+    }
+
+    // =========================================================================
+    // 5. PROPOSALS COLLECTION
+    // =========================================================================
+    match /proposals/{proposalId} {
+      allow read: if isSignedIn() && (
+        resource.data.freelancerUid == request.auth.uid || 
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.freelancerId == request.auth.uid ||
+        resource.data.clientId == request.auth.uid ||
+        isAdmin()
+      );
+      // Freelancers create proposals with status 'pending'
+      allow create: if isSignedIn() && (
+        request.resource.data.freelancerUid == request.auth.uid ||
+        request.resource.data.freelancerId == request.auth.uid
+      ) && request.resource.data.status == 'pending';
+      // Role-specific updates: client can accept/reject; freelancer can withdraw
+      allow update: if isSignedIn() && (
+        ((resource.data.clientUid == request.auth.uid || resource.data.clientId == request.auth.uid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+          request.resource.data.status in ['accepted', 'rejected']) ||
+        ((resource.data.freelancerUid == request.auth.uid || resource.data.freelancerId == request.auth.uid) &&
+          resource.data.status == 'pending' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+          request.resource.data.status in ['pending', 'rejected'])
+      );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 6. INVITATIONS COLLECTION (Duplicate Prevention via Deterministic ID)
+    // =========================================================================
+    match /invitations/{invitationId} {
+      // Allow authenticated existence checks (resource == null) for deterministic IDs
+      // without exposing any existing invitation belonging to other users.
+      allow get: if isValidId(invitationId) && isSignedIn() && (
+        resource == null ||
+        resource.data.get('freelancerUid', '') == request.auth.uid ||
+        resource.data.get('clientUid', '') == request.auth.uid ||
+        resource.data.get('freelancerId', '') == request.auth.uid ||
+        resource.data.get('clientId', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.freelancerUid == request.auth.uid ||
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.freelancerId == request.auth.uid ||
+        resource.data.clientId == request.auth.uid ||
+        isAdmin()
+      );
+      // Client creates exactly one invitation per (jobId, freelancerUid) pair for their own open job
+      allow create: if isValidId(invitationId) && isSignedIn() &&
+        request.resource.data.clientUid == request.auth.uid &&
+        request.resource.data.clientId == request.auth.uid &&
+        request.resource.data.invitationId == invitationId &&
+        request.resource.data.jobId is string &&
+        request.resource.data.jobId.size() > 0 &&
+        request.resource.data.jobId.size() <= 128 &&
+        isJobOwner(request.resource.data.jobId) &&
+        getJob(request.resource.data.jobId).get('status', 'open') == 'open' &&
+        request.resource.data.freelancerUid is string &&
+        request.resource.data.freelancerUid.size() > 0 &&
+        request.resource.data.freelancerUid.size() <= 128 &&
+        request.resource.data.invitationId == ('inv_' + request.resource.data.jobId + '_' + request.resource.data.freelancerUid) &&
+        request.resource.data.status == 'pending' &&
+        (
+          !('message' in request.resource.data) ||
+          (request.resource.data.message is string && request.resource.data.message.size() <= 2000)
+        ) &&
+        !exists(/databases/$(database)/documents/invitations/$(invitationId));
+      // Freelancer responds with 'accepted' or 'declined'
+      allow update: if isSignedIn() && (
+        resource.data.freelancerUid == request.auth.uid ||
+        resource.data.freelancerId == request.auth.uid
+      ) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+        request.resource.data.status in ['accepted', 'declined'];
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 7. PROJECTS COLLECTION
+    // =========================================================================
+    match /projects/{projectId} {
+      allow read: if isSignedIn() && (
+        resource.data.freelancerUid == request.auth.uid || 
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.freelancerId == request.auth.uid ||
+        resource.data.clientId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && (
+        request.resource.data.clientUid == request.auth.uid ||
+        request.resource.data.clientId == request.auth.uid
+      ) && request.resource.data.status == 'active';
+      allow update: if isSignedIn() && (
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.clientId == request.auth.uid
+      ) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+        request.resource.data.status in ['active', 'completed'];
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 8. MILESTONES COLLECTION (Hardened ABAC State Machine)
+    // =========================================================================
+    match /milestones/{milestoneId} {
+      allow read: if isSignedIn();
+      allow create: if isProjectClient(request.resource.data.projectId) &&
+        request.resource.data.status == 'unfunded';
+      allow update: if 
+        request.resource.data.amount == resource.data.amount &&
+        request.resource.data.projectId == resource.data.projectId && (
+          // Client funds an unfunded milestone into escrow
+          (isProjectClient(resource.data.projectId) && 
+            resource.data.status == 'unfunded' && 
+            request.resource.data.status == 'funded' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) ||
+          // Client approves & releases payment ONLY when submitted or resubmitted (blocked during revision_requested)
+          (isProjectClient(resource.data.projectId) && 
+            resource.data.status in ['submitted', 'resubmitted'] && 
+            request.resource.data.status in ['released', 'approved'] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'approvalStatus', 'approvedAt', 'revisionCount', 'latestRevisionId', 'updatedAt'
+            ])) ||
+          // Client requests revision on submitted or resubmitted deliverable (no escrow/amount mutation)
+          (isProjectClient(resource.data.projectId) &&
+            resource.data.status in ['submitted', 'resubmitted'] &&
+            request.resource.data.status == 'revision_requested' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'revisionReason', 'revisionRequestedAt', 'revisionCount', 'latestRevisionId', 'updatedAt'
+            ]) &&
+            request.resource.data.revisionReason is string &&
+            request.resource.data.revisionReason.size() > 0 &&
+            request.resource.data.revisionReason.size() <= 3000) ||
+          // Freelancer submits initial deliverable on a funded milestone
+          (isProjectFreelancer(resource.data.projectId) && 
+            resource.data.status == 'funded' && 
+            request.resource.data.status == 'submitted' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'deliverableNote', 'deliverableLink', 'deliverableFiles',
+              'revisionCount', 'latestRevisionId', 'completedAt', 'updatedAt'
+            ])) ||
+          // Freelancer resubmits corrected deliverable ONLY when revision is requested
+          (isProjectFreelancer(resource.data.projectId) &&
+            resource.data.status == 'revision_requested' &&
+            request.resource.data.status == 'resubmitted' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'deliverableNote', 'deliverableLink', 'deliverableFiles',
+              'revisionCount', 'latestRevisionId', 'completedAt', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 9. PAYMENTS COLLECTION (Hardened Escrow Audit Ledger)
+    // =========================================================================
+    match /payments/{paymentId} {
+      allow read: if isSignedIn() && (
+        resource.data.clientUid == request.auth.uid || 
+        resource.data.freelancerUid == request.auth.uid ||
+        resource.data.clientId == request.auth.uid || 
+        resource.data.freelancerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isProjectClient(request.resource.data.projectId) &&
+        (request.resource.data.clientUid == request.auth.uid || request.resource.data.clientId == request.auth.uid) &&
+        request.resource.data.paymentStatus in ['escrow_held', 'released'];
+      allow update: if isProjectClient(resource.data.projectId) &&
+        (resource.data.clientUid == request.auth.uid || resource.data.clientId == request.auth.uid) &&
+        request.resource.data.amount == resource.data.amount &&
+        request.resource.data.projectId == resource.data.projectId && (
+          (resource.data.paymentStatus == 'escrow_held' &&
+           request.resource.data.paymentStatus == 'released' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'paymentStatus', 'releasedAt', 'demoReferenceId', 'emailDeliveryStatus',
+             'emailSentAt', 'transactionId', 'emailDeliveryError', 'emailMessageId',
+             'clientEmailStatus', 'clientEmailError', 'freelancerEmailStatus', 'freelancerEmailError',
+             'clientEmailSentAt', 'freelancerEmailSentAt'
+           ])) ||
+          (resource.data.paymentStatus == 'released' &&
+           request.resource.data.paymentStatus == 'released' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'emailDeliveryStatus', 'emailSentAt', 'emailDeliveryError', 'emailMessageId',
+             'clientEmailStatus', 'clientEmailError', 'freelancerEmailStatus', 'freelancerEmailError',
+             'clientEmailSentAt', 'freelancerEmailSentAt'
+           ]))
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 10. WALLETS COLLECTION (Client Escrow Wallet - non-negative validated)
+    // =========================================================================
+    match /wallets/{walletId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == walletId ||
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.clientId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && (
+        request.auth.uid == walletId ||
+        request.resource.data.clientUid == request.auth.uid ||
+        request.resource.data.clientId == request.auth.uid
+      ) &&
+        request.resource.data.balance is number && request.resource.data.balance >= 0 &&
+        request.resource.data.inEscrow is number && request.resource.data.inEscrow >= 0;
+      allow update: if isSignedIn() && (
+        request.auth.uid == walletId ||
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.clientId == request.auth.uid
+      ) &&
+        request.resource.data.balance is number && request.resource.data.balance >= 0 &&
+        request.resource.data.inEscrow is number && request.resource.data.inEscrow >= 0;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 11. WALLET TRANSACTIONS COLLECTION (Audit History)
+    // =========================================================================
+    match /wallet_transactions/{txId} {
+      allow read: if isSignedIn() && (
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.clientId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && (
+        request.resource.data.clientUid == request.auth.uid ||
+        request.resource.data.clientId == request.auth.uid
+      );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 12. MAIL COLLECTION (Trigger Email extension)
+    // =========================================================================
+    match /mail/{mailId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn();
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 13. ISSUES COLLECTION (Shared Project Visibility + Admin Support)
+    // =========================================================================
+    match /issues/{issueId} {
+      allow get: if isValidId(issueId) && isSignedIn() && isIssueParticipantByData(resource.data);
+      // Flat equality checks guarantee Firestore static query analysis allows
+      // reporterUid, clientUid, clientId, freelancerUid, and freelancerId queries.
+      allow list: if isSignedIn() && (
+        resource.data.reporterUid == request.auth.uid ||
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.freelancerUid == request.auth.uid ||
+        resource.data.clientId == request.auth.uid ||
+        resource.data.freelancerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(issueId) && isSignedIn() &&
+        isValidNewIssue(request.resource.data, issueId);
+      allow update: if isValidId(issueId) && isSignedIn() && (
+        // Admin can update status, resolution, reply tracking metadata, and sync
+        // missing participant UIDs strictly from the linked project document
+        (isAdmin() &&
+          request.resource.data.reporterUid == resource.data.reporterUid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'resolution', 'resolvedAt', 'resolvedBy',
+            'replyCount', 'lastReplyAt', 'updatedAt',
+            'clientUid', 'clientId', 'freelancerUid', 'freelancerId', 'projectTitle'
+          ]) &&
+          request.resource.data.status in [
+            'Open', 'Pending', 'In Progress',
+            'Waiting for Client', 'Waiting for Freelancer',
+            'Resolved', 'Closed'
+          ] &&
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'clientUid', 'clientId', 'freelancerUid', 'freelancerId', 'projectTitle'
+            ]) ||
+            (
+              'projectId' in resource.data &&
+              resource.data.projectId is string &&
+              resource.data.projectId.size() > 0 &&
+              projectExists(resource.data.projectId) &&
+              (!('clientUid' in request.resource.data) || matchesProjectClientField(getProject(resource.data.projectId), request.resource.data.clientUid)) &&
+              (!('clientId' in request.resource.data) || matchesProjectClientField(getProject(resource.data.projectId), request.resource.data.clientId)) &&
+              (!('freelancerUid' in request.resource.data) || matchesProjectFreelancerField(getProject(resource.data.projectId), request.resource.data.freelancerUid)) &&
+              (!('freelancerId' in request.resource.data) || matchesProjectFreelancerField(getProject(resource.data.projectId), request.resource.data.freelancerId))
+            )
+          )) ||
+        // Project participants & reporter can only bump reply metadata when posting a reply
+        (isIssueParticipantByData(resource.data) &&
+          request.resource.data.reporterUid == resource.data.reporterUid &&
+          request.resource.data.status == resource.data.status &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'replyCount', 'lastReplyAt', 'updatedAt'
+          ]))
+      );
+      allow delete: if false;
+
+      // Issue Replies Subcollection (Audience-Isolated Between Participants & Admin)
+      match /replies/{replyId} {
+        allow get: if isValidId(issueId) && isValidId(replyId) && (
+          isAdmin() ||
+          (isIssueParticipant(issueId) && (
+            resource.data.get('senderUid', '') == request.auth.uid ||
+            request.auth.uid in resource.data.get('visibleToUids', [])
+          ))
+        );
+        allow list: if isValidId(issueId) && (
+          isAdmin() ||
+          (isIssueParticipant(issueId) && (
+            resource.data.senderUid == request.auth.uid ||
+            request.auth.uid in resource.data.visibleToUids
+          ))
+        );
+        allow create: if isValidId(issueId) && isValidId(replyId) &&
+          isIssueParticipant(issueId) &&
+          isValidIssueReply(request.resource.data, issueId, replyId);
+        // Allow Admin ONLY to sync visibleToUids on shared ('both') replies for legacy project issues
+        allow update: if isValidId(issueId) && isValidId(replyId) && isAdmin() &&
+          resource.data.get('targetAudience', '') == 'both' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visibleToUids']) &&
+          request.resource.data.visibleToUids is list &&
+          request.resource.data.visibleToUids.size() <= 5;
+        allow delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // 14. CONVERSATIONS COLLECTION (Allocated Project Live Chat ONLY)
+    // =========================================================================
+    match /conversations/{projectId} {
+      allow get: if isValidId(projectId) && isProjectParticipant(projectId);
+      allow list: if isSignedIn() && (
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.freelancerUid == request.auth.uid ||
+        resource.data.clientId == request.auth.uid ||
+        resource.data.freelancerId == request.auth.uid
+      );
+      allow create: if isValidId(projectId) &&
+        isProjectParticipant(projectId) &&
+        request.resource.data.conversationId == projectId &&
+        request.resource.data.projectId == projectId &&
+        (request.resource.data.clientUid == getProject(projectId).clientUid ||
+         request.resource.data.clientId == getProject(projectId).clientId) &&
+        (request.resource.data.freelancerUid == getProject(projectId).freelancerUid ||
+         request.resource.data.freelancerId == getProject(projectId).freelancerId);
+      allow update: if isValidId(projectId) &&
+        isProjectParticipant(projectId) &&
+        request.resource.data.projectId == resource.data.projectId &&
+        request.resource.data.clientUid == resource.data.clientUid &&
+        request.resource.data.freelancerUid == resource.data.freelancerUid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessageText', 'lastMessageAt', 'lastSenderUid', 'updatedAt', 'clientName', 'freelancerName'
+        ]);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(projectId) && isValidId(messageId) && isProjectParticipant(projectId);
+        allow list: if isValidId(projectId) && isProjectParticipant(projectId);
+        allow create: if isValidId(projectId) && isValidId(messageId) &&
+          isProjectParticipant(projectId) &&
+          isValidChatMessage(request.resource.data, projectId, messageId);
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // 15. NOTIFICATIONS COLLECTION (Real-Time Issue & Withdrawal Alerts)
+    // =========================================================================
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.recipientUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(notificationId) && isSignedIn() &&
+        request.resource.data.notificationId == notificationId &&
+        request.resource.data.senderUid == request.auth.uid &&
+        request.resource.data.recipientUid is string &&
+        request.resource.data.recipientRole in ['client', 'freelancer'] &&
+        request.resource.data.read == false &&
+        request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200 &&
+        request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 1000 &&
+        request.resource.data.createdAt is string &&
+        (
+          isAdmin() ||
+          request.resource.data.type in [
+            'issue_created', 'issue_reply',
+            'revision_requested', 'work_resubmitted', 'work_approved'
+          ]
+        );
+      allow update: if isValidId(notificationId) && isSignedIn() &&
+        resource.data.recipientUid == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+        request.resource.data.read is bool;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 16. WITHDRAWALS COLLECTION (Freelancer Payout Requests - Admin Processed)
+    // =========================================================================
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && isSignedIn() && (
+        resource.data.freelancerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.freelancerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(withdrawalId) && isSignedIn() &&
+        request.resource.data.withdrawalId == withdrawalId &&
+        request.resource.data.freelancerUid == request.auth.uid &&
+        request.resource.data.freelancerId == request.auth.uid &&
+        request.resource.data.status == 'Pending' &&
+        request.resource.data.amount is number &&
+        request.resource.data.amount > 0 &&
+        request.resource.data.amount <= 100000000 &&
+        request.resource.data.payoutMethod in ['UPI', 'Bank Transfer', 'PayPal', 'Demo Reference'] &&
+        request.resource.data.payoutDetails is string &&
+        request.resource.data.payoutDetails.size() > 0 &&
+        request.resource.data.payoutDetails.size() <= 500 &&
+        request.resource.data.createdAt is string &&
+        request.resource.data.updatedAt is string &&
+        !('transactionReference' in request.resource.data) &&
+        !('adminNote' in request.resource.data) &&
+        !('processedAt' in request.resource.data) &&
+        !('completedAt' in request.resource.data) &&
+        !('rejectedAt' in request.resource.data);
+      // Strictly Admin-only processing, status transitions, and transaction references
+      allow update: if isValidId(withdrawalId) && isAdmin() &&
+        request.resource.data.freelancerUid == resource.data.freelancerUid &&
+        request.resource.data.freelancerId == resource.data.freelancerId &&
+        request.resource.data.amount == resource.data.amount &&
+        request.resource.data.status in ['Pending', 'Processing', 'Completed', 'Rejected'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'transactionReference', 'adminNote',
+          'processedAt', 'completedAt', 'rejectedAt', 'updatedAt'
+        ]) &&
+        (
+          request.resource.data.status != 'Completed' ||
+          ('transactionReference' in request.resource.data &&
+            request.resource.data.transactionReference is string &&
+            request.resource.data.transactionReference.size() > 0 &&
+            request.resource.data.transactionReference.size() <= 200)
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 17. REVIEWS COLLECTION (Two-Way Completed-Project Ratings, Immutable)
+    // =========================================================================
+    match /reviews/{reviewId} {
+      // Authenticated users can read reviews to display accurate ratings on profiles
+      // and safely check deterministic review ID existence (resource == null) before submit.
+      allow get: if isValidId(reviewId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(reviewId) && isSignedIn() &&
+        !exists(/databases/$(database)/documents/reviews/$(reviewId)) &&
+        request.resource.data.keys().hasAll([
+          'reviewId', 'projectId', 'projectTitle',
+          'reviewerUid', 'reviewerName', 'reviewerRole',
+          'revieweeUid', 'revieweeName', 'revieweeRole',
+          'rating', 'comment', 'createdAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'reviewId', 'projectId', 'projectTitle',
+          'reviewerUid', 'reviewerName', 'reviewerRole',
+          'revieweeUid', 'revieweeName', 'revieweeRole',
+          'rating', 'comment', 'createdAt'
+        ]) &&
+        request.resource.data.reviewId == reviewId &&
+        request.resource.data.projectId is string &&
+        request.resource.data.projectId.size() > 0 &&
+        request.resource.data.projectId.size() <= 128 &&
+        projectExists(request.resource.data.projectId) &&
+        getProject(request.resource.data.projectId).get('status', '') == 'completed' &&
+        request.resource.data.reviewerUid == request.auth.uid &&
+        request.resource.data.reviewId == ('rev_' + request.resource.data.projectId + '_' + request.auth.uid) &&
+        request.resource.data.revieweeUid is string &&
+        request.resource.data.revieweeUid.size() > 0 &&
+        request.resource.data.revieweeUid != request.auth.uid &&
+        (
+          (
+            isProjectClient(request.resource.data.projectId) &&
+            request.resource.data.reviewerRole == 'client' &&
+            request.resource.data.revieweeRole == 'freelancer' &&
+            matchesProjectFreelancerField(getProject(request.resource.data.projectId), request.resource.data.revieweeUid)
+          ) ||
+          (
+            isProjectFreelancer(request.resource.data.projectId) &&
+            request.resource.data.reviewerRole == 'freelancer' &&
+            request.resource.data.revieweeRole == 'client' &&
+            matchesProjectClientField(getProject(request.resource.data.projectId), request.resource.data.revieweeUid)
+          )
+        ) &&
+        request.resource.data.projectTitle is string &&
+        request.resource.data.projectTitle.size() > 0 &&
+        request.resource.data.projectTitle.size() <= 200 &&
+        request.resource.data.reviewerName is string &&
+        request.resource.data.reviewerName.size() > 0 &&
+        request.resource.data.reviewerName.size() <= 150 &&
+        request.resource.data.revieweeName is string &&
+        request.resource.data.revieweeName.size() > 0 &&
+        request.resource.data.revieweeName.size() <= 150 &&
+        request.resource.data.rating is int &&
+        request.resource.data.rating >= 1 &&
+        request.resource.data.rating <= 5 &&
+        request.resource.data.comment is string &&
+        request.resource.data.comment.size() > 0 &&
+        request.resource.data.comment.size() <= 2000 &&
+        request.resource.data.createdAt is string;
+      // Reviews are immutable so users cannot modify or delete their own or another user's review
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 18. MILESTONE REVISIONS COLLECTION (Immutable Submission & Revision History)
+    // =========================================================================
+    match /milestone_revisions/{revisionId} {
+      allow get: if isValidId(revisionId) && isSignedIn() && (
+        resource.data.get('clientUid', '') == request.auth.uid ||
+        resource.data.get('freelancerUid', '') == request.auth.uid ||
+        isAdmin()
+      );
+      // Flat equality checks guarantee Firestore static query analysis allows
+      // clientUid, freelancerUid, and Admin queries.
+      allow list: if isSignedIn() && (
+        resource.data.clientUid == request.auth.uid ||
+        resource.data.freelancerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(revisionId) && isSignedIn() &&
+        !exists(/databases/$(database)/documents/milestone_revisions/$(revisionId)) &&
+        request.resource.data.keys().hasAll([
+          'revisionId', 'projectId', 'milestoneId',
+          'freelancerUid', 'clientUid', 'previousSubmissionRef',
+          'uploadedFileUrls', 'freelancerNotes', 'clientRevisionReason',
+          'revisionNumber', 'submittedAt', 'reviewedAt',
+          'status', 'entryType', 'createdAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'revisionId', 'projectId', 'milestoneId',
+          'freelancerUid', 'clientUid', 'previousSubmissionRef',
+          'uploadedFileUrls', 'freelancerNotes', 'clientRevisionReason',
+          'revisionNumber', 'submittedAt', 'reviewedAt',
+          'status', 'entryType', 'createdAt'
+        ]) &&
+        request.resource.data.revisionId == revisionId &&
+        request.resource.data.projectId is string &&
+        request.resource.data.projectId.size() > 0 &&
+        request.resource.data.projectId.size() <= 128 &&
+        request.resource.data.milestoneId is string &&
+        request.resource.data.milestoneId.size() > 0 &&
+        request.resource.data.milestoneId.size() <= 128 &&
+        projectExists(request.resource.data.projectId) &&
+        exists(/databases/$(database)/documents/milestones/$(request.resource.data.milestoneId)) &&
+        get(/databases/$(database)/documents/milestones/$(request.resource.data.milestoneId)).data.projectId == request.resource.data.projectId &&
+        matchesProjectClientField(getProject(request.resource.data.projectId), request.resource.data.clientUid) &&
+        matchesProjectFreelancerField(getProject(request.resource.data.projectId), request.resource.data.freelancerUid) &&
+        request.resource.data.previousSubmissionRef is string &&
+        request.resource.data.previousSubmissionRef.size() <= 128 &&
+        request.resource.data.uploadedFileUrls is list &&
+        request.resource.data.uploadedFileUrls.size() <= 5 &&
+        request.resource.data.freelancerNotes is string &&
+        request.resource.data.freelancerNotes.size() <= 4000 &&
+        request.resource.data.clientRevisionReason is string &&
+        request.resource.data.clientRevisionReason.size() <= 3000 &&
+        request.resource.data.revisionNumber is int &&
+        request.resource.data.revisionNumber >= 1 &&
+        request.resource.data.submittedAt is string &&
+        request.resource.data.reviewedAt is string &&
+        request.resource.data.createdAt is string &&
+        (
+          (
+            isProjectFreelancer(request.resource.data.projectId) &&
+            request.resource.data.entryType in ['submission', 'resubmission'] &&
+            request.resource.data.status in ['Submitted', 'Resubmitted'] &&
+            request.resource.data.freelancerNotes.size() > 0
+          ) ||
+          (
+            isProjectClient(request.resource.data.projectId) &&
+            request.resource.data.entryType == 'revision_request' &&
+            request.resource.data.status == 'Revision Requested' &&
+            request.resource.data.clientRevisionReason.size() > 0
+          ) ||
+          (
+            isProjectClient(request.resource.data.projectId) &&
+            request.resource.data.entryType == 'approval' &&
+            request.resource.data.status == 'Approved'
+          )
+        );
+      // Revision history entries are strictly immutable — never overwrite or delete prior submissions
+      allow update, delete: if false;
+    }
+
+  }
+}
